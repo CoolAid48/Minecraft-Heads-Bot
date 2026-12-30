@@ -1,0 +1,18 @@
+{
+  "name": "minecraft-heads-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Search Minecraft Heads from Discord and open the original head pages.",
+  "engines": { "node": ">=20.16" },
+  "scripts": {
+    "start": "node src/index.js",
+    "deploy": "node src/deploy.js",
+    "refresh": "node src/refresh.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "discord.js": "14.29.0",
+    "pngjs": "7.0.0"
+  }
+}
