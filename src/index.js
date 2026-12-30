@@ -1,7 +1,7 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { discordConfig, headsConfig } from './config.js';
 import { describeCatalogue, loadCatalogue } from './catalogue.js';
-import { createHandler } from './command.js';
+import { createHandler, noticePayload } from './command.js';
 
 async function main() {
   const { token } = discordConfig();
@@ -21,12 +21,12 @@ async function main() {
     } catch (error) {
       console.error('Interaction failed:', error.code ?? error.name);
       if (interaction.isAutocomplete() || !interaction.isRepliable()) return;
-      const content = 'I could not show these results. Please try /head again.';
+      const notice = noticePayload(interaction, 'I could not show these results. Please try /head again.');
       if (interaction.deferred && !interaction.isButton()) {
-        await interaction.editReply({ content }).catch(() => {});
+        await interaction.editReply(notice).catch(() => {});
       } else {
         const method = interaction.replied || interaction.deferred ? 'followUp' : 'reply';
-        await interaction[method]({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
+        await interaction[method]({ ...notice, flags: MessageFlags.Ephemeral }).catch(() => {});
       }
     }
   });

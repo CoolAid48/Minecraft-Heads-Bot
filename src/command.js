@@ -6,7 +6,7 @@ import { findHeads, headUrl, searchUrl, site } from './catalogue.js';
 import { createPreviewer } from './preview.js';
 
 const perPage = 4;
-// Even 50 three-byte characters fit in a 512-character encoded link button URL.
+// Leave space in pagination button IDs for the user, catalogue and page.
 const maxQuery = 50;
 export const command = new SlashCommandBuilder()
   .setName('head')
@@ -28,14 +28,25 @@ function display(text) {
     .replace(/https?:\/\//gi, match => match + '\u200b');
 }
 
-function links(query, catalog) {
-  const row = new ActionRowBuilder();
-  for (const type of ['player', 'custom']) {
-    if (catalog !== 'both' && catalog !== type) continue;
-    row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
-      .setLabel(type === 'player' ? 'Player Heads' : 'Custom Heads').setURL(searchUrl(query, type)));
-  }
-  return row;
+function searchLinks(query, catalog) {
+  return ['player', 'custom']
+    .filter(type => catalog === 'both' || catalog === type)
+    .map(type => {
+      const label = type === 'player' ? 'Player Heads' : 'Custom Heads';
+      return '[' + label + '](' + searchUrl(query, type) + ')';
+    }).join('  ·  ');
+}
+
+function card() {
+  return new EmbedBuilder().setColor(0x65b847).setAuthor({ name: 'Minecraft Heads', url: site });
+}
+
+function canEmbed(interaction) {
+  return interaction.appPermissions?.has(PermissionFlagsBits.EmbedLinks) ?? true;
+}
+
+export function noticePayload(interaction, text) {
+  return canEmbed(interaction) ? { embeds: [card().setDescription(text)] } : { content: text };
 }
 
 export async function results({ catalogue, query, catalog, user, page, embeds, images, preview }) {
@@ -44,55 +55,60 @@ export async function results({ catalogue, query, catalog, user, page, embeds, i
   page = Math.max(0, Math.min(page, pages - 1));
   const start = page * perPage;
   const current = hits.slice(start, start + perPage);
-  const components = [links(query, catalog)];
-  const title = '**[Minecraft Heads](' + site + ')**  ·  “' + display(query) + '”';
-  const response = {
-    content: title, components, embeds: [], files: [], attachments: [], allowedMentions: { parse: [] },
-  };
-
-  if (!hits.length) {
-    if (catalog !== 'player' && catalogue.heads.length) {
-      response.content += '\nNo matches in the local custom catalogue. Try the website below.';
-    } else {
-      response.content += '\nOpen your search on Minecraft Heads to see previews and get commands.';
-    }
-    return response;
+  const title = (hits.length ? 'Custom heads for “' : 'Search for “') + display(query) + '”';
+  const links = searchLinks(query, catalog);
+  const lines = current.map((head, i) => {
+    const label = display(head.name).slice(0, 100);
+    // Bound long encoded name searches so all four links fit in the embed.
+    const url = headUrl(head);
+    const link = '**[' + label + '](' + (url.length <= 580 ? url : searchUrl(head.name.slice(0, maxQuery))) + ')**';
+    return (start + i + 1) + '. ' + link + (head.id ? '' : ' · Search by name');
+  });
+  if (!hits.length && catalog !== 'player' && catalogue.heads.length) {
+    lines.push('No matching custom heads in this catalogue. Try the full search below.');
   }
+  const footer = hits.length ? [
+    (start + 1) + '–' + (start + current.length) + ' of ' + hits.length.toLocaleString('en-US'),
+    'Page ' + (page + 1) + ' of ' + pages,
+    ...(catalogue.limited ? ['Limited catalogue'] : []),
+  ].join('  ·  ') : '';
 
-  const scope = catalogue.limited ? 'limited catalogue' : 'custom heads';
-  response.content += '\n' + (start + 1) + '–' + (start + current.length) + ' of ' +
-    hits.length.toLocaleString('en-US') + ' · ' + scope;
+  // Clear the old page's text and file when editing, even if this preview fails.
+  const response = {
+    content: null, components: [], embeds: [], files: [], attachments: [], allowedMentions: { parse: [] },
+  };
   if (pages > 1) {
     const button = (label, target) => new ButtonBuilder().setStyle(ButtonStyle.Secondary)
       .setLabel(label).setDisabled(target < 0 || target >= pages)
       .setCustomId(['head', user, catalog, target, query].join(':'));
-    components.unshift(new ActionRowBuilder().addComponents(
+    response.components.push(new ActionRowBuilder().addComponents(
       button('Previous', page - 1), button('Next', page + 1)));
   }
 
-  const thumbnails = embeds && images ? await Promise.all(current.map(h => preview(h.texture))) : [];
-  for (const [i, head] of current.entries()) {
-    const label = display(head.name).slice(0, 100);
-    const link = '**[' + label + '](' + headUrl(head) + ')**';
-    const note = head.id ? '' : ' · Search by name';
-    if (!embeds) {
-      response.content += '\n' + (start + i + 1) + '. ' + link + note;
-      continue;
-    }
-    const embed = new EmbedBuilder().setColor(0x65b847)
-      .setDescription((start + i + 1) + '. ' + link + note);
-    if (thumbnails[i]) {
-      const name = 'head-' + (start + i + 1) + '.png';
-      response.files.push(new AttachmentBuilder(thumbnails[i], { name, description: clean(head.name) }));
-      embed.setThumbnail('attachment://' + name);
-    }
-    response.embeds.push(embed);
+  if (!embeds) {
+    const text = ['**Minecraft Heads**  ·  ' + title, ...lines, links, footer].filter(Boolean).join('\n');
+    response.content = text.length <= 2000 ? text : title + '\n' + links;
+    return response;
   }
+
+  const browse = '**Browse on Minecraft Heads**\n' + links;
+  const embed = card().setTitle(title)
+    .setDescription([lines.join('\n'), browse].filter(Boolean).join('\n\n'));
+  if (footer) embed.setFooter({ text: footer });
+
+  const first = current[0];
+  const thumbnail = first && images ? await preview(first.texture) : null;
+  if (thumbnail) {
+    const name = 'head-' + (start + 1) + '.png';
+    response.files.push(new AttachmentBuilder(thumbnail, { name, description: clean(first.name) }));
+    embed.setThumbnail('attachment://' + name);
+  }
+  response.embeds.push(embed);
   return response;
 }
 
 function notice(interaction, content) {
-  return interaction.reply({ content, flags: MessageFlags.Ephemeral });
+  return interaction.reply({ ...noticePayload(interaction, content), flags: MessageFlags.Ephemeral });
 }
 
 export function createHandler(catalogue, preview = createPreviewer()) {
@@ -151,7 +167,7 @@ export function createHandler(catalogue, preview = createPreviewer()) {
       const permissions = interaction.appPermissions;
       const payload = await results({
         catalogue, query, catalog, page, user, preview,
-        embeds: !permissions || permissions.has(PermissionFlagsBits.EmbedLinks),
+        embeds: canEmbed(interaction),
         images: !permissions || permissions.has(PermissionFlagsBits.AttachFiles),
       });
       await interaction.editReply(payload);
