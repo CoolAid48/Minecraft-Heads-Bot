@@ -28,13 +28,16 @@ function display(text) {
     .replace(/https?:\/\//gi, match => match + '\u200b');
 }
 
-function searchLinks(query, catalog) {
-  return ['player', 'custom']
-    .filter(type => catalog === 'both' || catalog === type)
-    .map(type => {
-      const label = type === 'player' ? 'Player Heads' : 'Custom Heads';
-      return '[' + label + '](' + searchUrl(query, type) + ')';
-    }).join('  ·  ');
+function searchButtons(query, catalog) {
+  const row = new ActionRowBuilder();
+  for (const type of ['player', 'custom']) {
+    if (catalog !== 'both' && catalog !== type) continue;
+    row.addComponents(new ButtonBuilder()
+      .setStyle(ButtonStyle.Link)
+      .setLabel(type === 'player' ? 'Player Heads' : 'Custom Heads')
+      .setURL(searchUrl(query, type)));
+  }
+  return row;
 }
 
 function card() {
@@ -56,7 +59,6 @@ export async function results({ catalogue, query, catalog, user, page, embeds, i
   const start = page * perPage;
   const current = hits.slice(start, start + perPage);
   const title = (hits.length ? 'Custom heads for “' : 'Search for “') + display(query) + '”';
-  const links = searchLinks(query, catalog);
   const lines = current.map((head, i) => {
     const label = display(head.name).slice(0, 100);
     // Bound long encoded name searches so all four links fit in the embed.
@@ -66,6 +68,8 @@ export async function results({ catalogue, query, catalog, user, page, embeds, i
   });
   if (!hits.length && catalog !== 'player' && catalogue.heads.length) {
     lines.push('No matching custom heads in this catalogue. Try the full search below.');
+  } else if (!hits.length) {
+    lines.push('Open the results below to preview heads on Minecraft-Heads.com.');
   }
   const footer = hits.length ? [
     (start + 1) + '–' + (start + current.length) + ' of ' + hits.length.toLocaleString('en-US'),
@@ -75,7 +79,8 @@ export async function results({ catalogue, query, catalog, user, page, embeds, i
 
   // Clear the old page's text and file when editing, even if this preview fails.
   const response = {
-    content: null, components: [], embeds: [], files: [], attachments: [], allowedMentions: { parse: [] },
+    content: null, components: [searchButtons(query, catalog)], embeds: [], files: [], attachments: [],
+    allowedMentions: { parse: [] },
   };
   if (pages > 1) {
     const button = (label, target) => new ButtonBuilder().setStyle(ButtonStyle.Secondary)
@@ -86,14 +91,12 @@ export async function results({ catalogue, query, catalog, user, page, embeds, i
   }
 
   if (!embeds) {
-    const text = ['**Minecraft Heads**  ·  ' + title, ...lines, links, footer].filter(Boolean).join('\n');
-    response.content = text.length <= 2000 ? text : title + '\n' + links;
+    const text = ['**Minecraft Heads**  ·  ' + title, ...lines, footer].filter(Boolean).join('\n');
+    response.content = text.length <= 2000 ? text : title;
     return response;
   }
 
-  const browse = '**Browse on Minecraft Heads**\n' + links;
-  const embed = card().setTitle(title)
-    .setDescription([lines.join('\n'), browse].filter(Boolean).join('\n\n'));
+  const embed = card().setTitle(title).setDescription(lines.join('\n'));
   if (footer) embed.setFooter({ text: footer });
 
   const first = current[0];

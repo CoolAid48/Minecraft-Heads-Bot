@@ -6,6 +6,9 @@ import { createHandler, noticePayload } from './command.js';
 async function main() {
   const { token } = discordConfig();
   const config = headsConfig();
+  if (!config) {
+    console.warn('Head previews are off. Set MCH_APP_UUID in .env and restart to load the Custom Heads catalogue.');
+  }
   const catalogue = await loadCatalogue(config).catch(error => {
     console.warn('Custom catalogue unavailable:', error.message);
     return { heads: [], source: 'links only' };
